@@ -1,0 +1,23 @@
+{
+  "stabilize_economy": {
+    "agent_mean": 0.6443,
+    "agent_std": 0.0068,
+    "random_mean": 0.6276,
+    "random_std": 0.0421,
+    "improvement": 0.0167
+  },
+  "manage_pandemic": {
+    "agent_mean": 0.3571,
+    "agent_std": 0.0207,
+    "random_mean": 0.3944,
+    "random_std": 0.0198,
+    "improvement": -0.0374
+  },
+  "control_crisis": {
+    "agent_mean": 0.2885,
+    "agent_std": 0.0266,
+    "random_mean": 0.2546,
+    "random_std": 0.0671,
+    "improvement": 0.034
+  }
+}

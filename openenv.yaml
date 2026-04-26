@@ -1,0 +1,21 @@
+spec_version: 1
+name: civicai-society-simulator
+version: "1.0.0"
+description: "Multi-agent society decision-making environment for training AI to manage societal decisions under uncertainty"
+type: simulation
+runtime: docker
+app: server/app.py
+port: 7860
+action: civicai.models.Action
+observation: civicai.models.Observation
+tasks:
+  - stabilize_economy
+  - manage_pandemic
+  - control_crisis
+reward_range: [0.0, 1.0]
+tags:
+  - openenv
+  - multi-agent
+  - society-simulation
+  - resource-management
+  - reinforcement-learning
