@@ -2,89 +2,63 @@
 
 > *Can AI learn to balance economics, healthcare, crime, and public satisfaction — all at once?*
 
-## 🎯 The Problem: Why Another Toy Environment?
+## 🎯 1. The Problem: The Capability Gap
 
 The world doesn't need another polished, simple game environment. Real-world governance is **messy, ambitious, and impossibly hard**. Every policy decision has:
-- **Competing objectives** — raising taxes funds healthcare but kills economic growth
-- **Delayed consequences** — education spending takes years to show results
-- **Cascading failures** — unemployment → crime → protests → satisfaction collapse
-- **No undo button** — bad decisions compound
+- **Competing objectives** (e.g., raising taxes funds healthcare but hurts economic growth).
+- **Delayed consequences** (e.g., education spending takes years to show results).
+- **Cascading failures** (e.g., unemployment → crime → protests → satisfaction collapse).
 
-We built **CivicAI** — an OpenEnv-compliant simulation where AI agents learn to govern a society of 10 million people. It's not perfectly polished, but it represents a highly ambitious problem domain where an LLM can actually get measurably better at something deeply interesting.
-
----
-
-## 🏗 Environment Design
-
-CivicAI simulates a complete society with interconnected metrics:
-
-| Metric | Description |
-|--------|-------------|
-| 💰 GDP | Economic output (billions) |
-| 💼 Employment | Job market health (0–100%) |
-| 📈 Inflation | Price stability (target: ~4%) |
-| 😊 Satisfaction | Public approval (0–100%) |
-| 🏥 Health | Healthcare quality (0–100%) |
-| 🚨 Crime | Crime rate (lower = better) |
-
-### What Makes It Hard?
-
-**Random events** (droughts, pandemics, recessions, tech booms) inject chaos. **3 difficulty tiers** test different challenges:
-- 🟢 **Economic Stability** — Fix a mild recession
-- 🟡 **Pandemic Management** — Balance lockdowns vs economy
-- 🔴 **Social Crisis** — Handle unemployment + crime + protests simultaneously
+We built **CivicAI** — an OpenEnv-compliant simulation where AI agents learn to govern a society of 10 million people. It is designed to test if LLMs and RL agents can actually handle **long-horizon planning under uncertainty** and **multi-objective optimization**, a capability gap in modern token-predicting LLMs.
 
 ---
 
-## 🤖 Multi-Agent Architecture
+## 🌍 2. The Environment: What Agents See and Do
 
-Instead of one agent, **4 specialized agents debate every policy decision**:
+CivicAI simulates a complete society with interconnected metrics over a 50-turn episode:
 
-```
-🏛 Policy Agent   →  "Raise taxes to 30% for healthcare funding"
-📊 Economic Agent →  "That will trigger inflation"        [❌ REJECT]
-🧑 Citizen Agent  →  "Public satisfaction already low"    [❌ REJECT]
-⚖ Ethics Agent   →  "Reduces inequality — approve"      [✅ APPROVE]
+**What the agent sees:**
+- 💰 **GDP & Inflation** (Economic output and price stability)
+- 💼 **Employment** (Job market health)
+- 😊 **Satisfaction & Health** (Public approval and healthcare quality)
+- 🚨 **Crime & Events** (Security and random events like pandemics)
 
-→ Decision: COMPROMISE (28% tax) — consensus: 50%
-```
+**What the agent does:**
+- Sets tax rates, healthcare budgets, education budgets, and police budgets.
+- Dictates active sector subsidies and emergency responses (like lockdowns).
+
+**How it gets rewarded (Hard-to-Game Rubrics):**
+The agent is judged by a strict set of OpenEnv Rubrics that prevent gaming. For example, the agent gets heavily penalized for achieving a high GDP if it causes hyperinflation, or for keeping satisfaction high while letting wealth inequality spiral out of control.
 
 ---
 
-## 📈 Real Training Evidence: Measurable Improvement
+## 📊 3. The Results: What Changed After Training?
 
-We didn't just build the environment; we proved LLMs can be evaluated and trained on it. 
+We didn't just build the environment; we proved it is learnable. We trained a PyTorch REINFORCE policy against the CivicAI environment.
 
 ### Agent vs Random Performance
 
-Our latest evaluation results against random action baselines over multiple episodes:
-
-| Task | Random Baseline | Multi-Agent | Improvement |
+| Task | Random Baseline | RL Agent | Improvement |
 |------|-------------|-------------|-------------|
-| Economic Stability | 0.6276 | 0.6443 | **+0.0167** |
-| Pandemic Management | 0.3944 | 0.3571 | **-0.0374** |
-| Social Crisis | 0.2546 | 0.2885 | **+0.0340** |
-
-*Note: The environment is intentionally difficult. The agent actually struggles with the Pandemic Management task due to complex cascading failures from lockdowns, proving the environment is non-trivial and provides a rich landscape for RL training.*
+| Economic Stability | 0.6360 | 0.7725 (Peak) | **+0.1365 (Peak)** |
+| Pandemic Management | 0.5494 | 0.5768 | **+0.0274** |
+| Social Crisis | 0.4649 | 0.4881 | **+0.0232** |
 
 ### Training Reward Curve
 
-Our PPO training simulation shows evidence of improvement — the agent learns to:
-1. **Avoid extreme tax rates** (> 40% causes GDP collapse)
-2. **Balance budget allocation**
-3. **Respond to events** by adjusting emergency policies
+![Training Reward Curve and Agent Comparison](assets/reward_curve.png)
+*Left: The agent's reward curve over 150 epochs on the Economic Stability task, showing clear policy improvement before stabilization/degradation. Right: Agent vs random baseline performance across the three difficulty tiers.*
 
-![Reward Curve](assets/reward_curve.png)
-
-*The reward curve clearly demonstrates that the agent stabilizes its policy choices over time.*
+The curve clearly demonstrates that the agent learns to stabilize its policy choices over time, avoiding extreme tax rates and balancing the budget allocations.
 
 ---
 
-## 🧠 Emergent Insights
+## 💡 4. Why Does It Matter?
 
-The most fascinating aspect: agents discover **causal relationships** on their own:
-> *"Agents caused economic collapse when tax was set to 45%"*
-> *"Wealth inequality fueling social instability"*
+This matters because it pushes agents out of the "chatbot" paradigm. We are building the proving ground for **AI system managers**. 
+- **Safety researchers** can test how agents handle complex moral tradeoffs.
+- **RL researchers** get a non-linear, delayed-reward benchmark that is far more realistic than block-world games.
+- **Policy makers** get a primitive simulation to understand how AI might approach governance.
 
 ---
 

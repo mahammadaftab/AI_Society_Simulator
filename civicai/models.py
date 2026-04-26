@@ -90,12 +90,20 @@ class Observation(BaseModel):
     task_id: str = Field(default="stabilize_economy", description="Active task")
 
 
+class RubricResult(BaseModel):
+    """Result of a single rubric evaluation."""
+    score: float = Field(description="Score between 0 and 1")
+    weight: float = Field(description="Weight of this rubric in the total score")
+    reasoning: str = Field(description="Qualitative explanation of the score")
+    metrics_used: dict[str, float] = Field(default_factory=dict, description="Key metrics used to calculate this score")
+
+
 class Reward(BaseModel):
     """Structured reward with component breakdown."""
     score: float = Field(description="Total weighted reward 0–1")
-    breakdown: dict[str, float] = Field(
+    rubrics: dict[str, RubricResult] = Field(
         default_factory=dict,
-        description="Per-component reward scores"
+        description="Detailed rubric evaluations (OpenEnv format)"
     )
     penalties: dict[str, float] = Field(
         default_factory=dict,
@@ -125,19 +133,19 @@ class SocietyState(BaseModel):
     birth_rate: float = 0.012
     death_rate: float = 0.008
 
-    # Economy
-    gdp: float = 500.0  # billions
-    gdp_growth: float = 0.02
-    inflation: float = 0.04
-    employment_rate: float = 0.90
+    # Economy — defaults mirror stabilize_economy task (mild recession scenario)
+    gdp: float = 450.0  # billions
+    gdp_growth: float = -0.01
+    inflation: float = 0.07
+    employment_rate: float = 0.82
     tax_revenue: float = 0.0
     government_budget: float = 100.0
     budget_balance: float = 0.0
 
     # Social
-    public_satisfaction: float = 0.65
-    health_index: float = 0.75
-    crime_rate: float = 0.08
+    public_satisfaction: float = 0.55
+    health_index: float = 0.72
+    crime_rate: float = 0.10
     education_quality: float = 0.60
 
     # Resources

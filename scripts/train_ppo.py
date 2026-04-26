@@ -1,170 +1,170 @@
 """
-CivicAI PPO Training Script (Reference)
+CivicAI TRL PPO Training Pipeline
 
-Uses TRL PPOTrainer for policy optimization.
-This is a reference implementation — requires GPU + transformers + trl.
+Trains an LLM Policy Agent using HuggingFace TRL (Transformer Reinforcement Learning).
+The agent receives the environment state as a text prompt and generates a JSON action.
+PPO optimizes the LLM based on the simulation reward.
 """
 
-from __future__ import annotations
-
-import json
 import os
-import sys
+import json
+import torch
+import random
+import numpy as np
+import matplotlib.pyplot as plt
+from tqdm import tqdm
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from transformers import AutoTokenizer
+from trl import PPOTrainer, PPOConfig, AutoModelForCausalLMWithValueHead
 
+from civicai.environment import CivicAIEnv
+from civicai.models import Action, SubsidyPolicy
 
-def train_ppo(
-    task_id: str = "stabilize_economy",
-    epochs: int = 100,
-    episodes_per_epoch: int = 5,
-):
+# Configuration
+MODEL_NAME = "gpt2" # Use a small model for fast prototyping; replace with Llama-3-8B for prod
+STEPS = 50
+BATCH_SIZE = 4
+PPO_EPOCHS = 10
+
+def format_observation_prompt(obs_dict: dict) -> str:
+    """Convert numerical state into an LLM prompt."""
+    prompt = f"""
+    You are the Policy Maker for CivicAI.
+    Current Economy: GDP ${obs_dict['gdp']:.1f}B (Inflation: {obs_dict['inflation']:.1%})
+    Public Satisfaction: {obs_dict['public_satisfaction']:.1%}
+    Employment: {obs_dict['employment_rate']:.1%}
+    Health Index: {obs_dict['health_index']:.1%}
+    Crime Rate: {obs_dict['crime_rate']:.1%}
+    
+    Output a JSON action with keys: tax_rate (0-1), health_budget (0-1), edu_budget (0-1), police_budget (0-1), subsidy (none/agriculture/industry/technology).
+    Action:
     """
-    PPO training loop for CivicAI.
+    return prompt.strip()
 
-    This demonstrates how to integrate the environment with TRL.
-    Requires: pip install trl torch transformers
-    """
+def parse_llm_action(text: str) -> Action:
+    """Extract and parse JSON from the LLM output."""
     try:
-        from trl import PPOTrainer, PPOConfig
-        from transformers import AutoTokenizer, AutoModelForCausalLM
-        import torch
-    except ImportError:
-        print("TRL/Transformers not installed. Running mock training demo.")
-        _mock_training(task_id, epochs)
-        return
+        # Find JSON block
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end != -1:
+            data = json.loads(text[start:end+1])
+            return Action(
+                tax_rate=max(0.01, min(0.99, float(data.get("tax_rate", 0.25)))),
+                healthcare_budget=max(0.01, min(0.99, float(data.get("health_budget", 0.20)))),
+                education_budget=max(0.01, min(0.99, float(data.get("edu_budget", 0.15)))),
+                police_budget=max(0.01, min(0.99, float(data.get("police_budget", 0.10)))),
+                subsidy_policy=SubsidyPolicy(data.get("subsidy", "none")),
+                emergency_response="none"
+            )
+    except Exception:
+        pass
+        
+    # Fallback random action if parsing fails
+    return Action(
+        tax_rate=random.uniform(0.2, 0.4),
+        healthcare_budget=random.uniform(0.1, 0.3),
+        education_budget=random.uniform(0.1, 0.2),
+        police_budget=random.uniform(0.05, 0.15),
+        subsidy_policy=SubsidyPolicy.NONE
+    )
 
-    # --- Setup ---
-    from civicai.environment import CivicAIEnv
-    from civicai.models import Action
-    from scripts.baseline_inference import build_prompt, parse_action
-
+def train_ppo():
+    print(f"Initializing TRL PPO Pipeline with model: {MODEL_NAME}")
+    
+    # Initialize Environment
+    env = CivicAIEnv()
+    
+    # Initialize Models
+    device = "cuda" if torch.cuda.is_available() else "cpu"
     config = PPOConfig(
-        model_name="gpt2",
-        learning_rate=1e-5,
-        batch_size=episodes_per_epoch,
+        model_name=MODEL_NAME,
+        learning_rate=1.41e-5,
+        batch_size=BATCH_SIZE,
         mini_batch_size=1,
+        gradient_accumulation_steps=1,
     )
-
-    tokenizer = AutoTokenizer.from_pretrained("gpt2")
+    
+    model = AutoModelForCausalLMWithValueHead.from_pretrained(config.model_name).to(device)
+    ref_model = AutoModelForCausalLMWithValueHead.from_pretrained(config.model_name).to(device)
+    tokenizer = AutoTokenizer.from_pretrained(config.model_name)
     tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained("gpt2")
-
-    ppo_trainer = PPOTrainer(
-        config=config,
-        model=model,
-        tokenizer=tokenizer,
-    )
-
-    env = CivicAIEnv()
+    
+    ppo_trainer = PPOTrainer(config, model, ref_model, tokenizer)
+    
+    generation_kwargs = {
+        "min_length": -1,
+        "top_k": 0.0,
+        "top_p": 1.0,
+        "do_sample": True,
+        "pad_token_id": tokenizer.eos_token_id,
+        "max_new_tokens": 50
+    }
+    
     reward_history = []
+    baseline_rewards = []
+    
+    # Baseline Eval
+    print("Computing Random Baseline...")
+    for _ in range(3):
+        env.reset()
+        ep_reward = 0
+        for _ in range(STEPS):
+            _, r, done, _ = env.step(parse_llm_action("")) # Forces fallback
+            ep_reward += r
+            if done: break
+        baseline_rewards.append(ep_reward / STEPS)
+    baseline_avg = sum(baseline_rewards)/len(baseline_rewards)
+    print(f"Baseline Avg Step Reward: {baseline_avg:.4f}")
 
-    print(f"\n{'='*60}")
-    print(f"  CivicAI PPO Training")
-    print(f"  Task: {task_id} | Epochs: {epochs}")
-    print(f"{'='*60}\n")
-
-    for epoch in range(epochs):
+    # Training Loop
+    print(f"Starting Training for {PPO_EPOCHS} epochs...")
+    for epoch in range(PPO_EPOCHS):
+        obs = env.reset()
         epoch_rewards = []
+        
+        for step in tqdm(range(STEPS), desc=f"Epoch {epoch+1}/{PPO_EPOCHS}"):
+            # 1. State to Prompt
+            prompt = format_observation_prompt(obs.model_dump())
+            query_tensor = tokenizer.encode(prompt, return_tensors="pt").to(device)[0]
+            
+            # 2. Generate Action
+            response_tensor = ppo_trainer.generate(query_tensor.unsqueeze(0), **generation_kwargs)
+            response_text = tokenizer.decode(response_tensor[0][len(query_tensor):])
+            
+            action = parse_llm_action(response_text)
+            
+            # 3. Environment Step
+            obs, reward, done, info = env.step(action)
+            epoch_rewards.append(reward)
+            
+            # 4. PPO Update
+            reward_tensor = torch.tensor([reward], dtype=torch.float).to(device)
+            stats = ppo_trainer.step([query_tensor], [response_tensor[0][len(query_tensor):]], [reward_tensor])
+            
+            if done:
+                break
+                
+        avg_ep_reward = sum(epoch_rewards) / len(epoch_rewards)
+        reward_history.append(avg_ep_reward)
+        print(f"  Epoch {epoch+1} Avg Reward: {avg_ep_reward:.4f}")
 
-        for ep in range(episodes_per_epoch):
-            obs = env.reset(task_id)
-            episode_reward = 0.0
-            queries, responses, rewards = [], [], []
-
-            for step in range(50):
-                prompt = build_prompt(obs.model_dump())
-                input_ids = tokenizer.encode(prompt, return_tensors="pt", truncation=True, max_length=512)
-
-                with torch.no_grad():
-                    output = model.generate(input_ids, max_new_tokens=200, do_sample=True, temperature=0.7)
-
-                response_text = tokenizer.decode(output[0][input_ids.shape[1]:], skip_special_tokens=True)
-                action = parse_action(response_text)
-                obs, reward, done, info = env.step(action)
-
-                queries.append(input_ids.squeeze())
-                responses.append(output.squeeze()[input_ids.shape[1]:])
-                rewards.append(torch.tensor(reward))
-
-                episode_reward += reward
-                if done:
-                    break
-
-            # PPO update
-            if queries:
-                stats = ppo_trainer.step(queries, responses, rewards)
-
-            epoch_rewards.append(episode_reward)
-
-        avg_reward = sum(epoch_rewards) / len(epoch_rewards)
-        reward_history.append(avg_reward)
-
-        if epoch % 10 == 0:
-            print(f"  Epoch {epoch:3d} | Avg Reward: {avg_reward:.4f}")
-
-    # Save results
-    results = {
-        "task_id": task_id,
-        "epochs": epochs,
-        "reward_history": reward_history,
-        "final_avg_reward": reward_history[-1] if reward_history else 0,
-    }
-
+    # Plot Results
+    plt.style.use('dark_background')
+    fig, ax = plt.subplots(figsize=(10, 5))
+    fig.patch.set_facecolor('#0a0e1a')
+    ax.set_facecolor('#111827')
+    
+    ax.plot(reward_history, color='#10b981', linewidth=2, label='TRL PPO Agent')
+    ax.axhline(y=baseline_avg, color='#ef4444', linestyle='--', label='Random Baseline')
+    ax.set_title('Agentic AI PPO Training Curve', color='white')
+    ax.set_xlabel('Epochs', color='#94a3b8')
+    ax.set_ylabel('Avg Step Reward [0-1]', color='#94a3b8')
+    ax.legend()
+    
     os.makedirs("assets", exist_ok=True)
-    with open("assets/training_results.json", "w") as f:
-        json.dump(results, f, indent=2)
-
-    print(f"\n  Training complete. Results saved to assets/training_results.json")
-
-
-def _mock_training(task_id: str, epochs: int) -> None:
-    """Generate mock training results for demonstration."""
-    import math
-    import random
-
-    from civicai.environment import CivicAIEnv
-    from agents.orchestrator import Orchestrator
-
-    print(f"\n{'='*60}")
-    print(f"  CivicAI Mock Training Demo")
-    print(f"  Task: {task_id} | Epochs: {epochs}")
-    print(f"{'='*60}\n")
-
-    env = CivicAIEnv()
-    orch = Orchestrator(env)
-
-    reward_history = []
-    for epoch in range(min(epochs, 50)):
-        result = orch.run_episode(task_id)
-        # Simulate improvement over time
-        bonus = 0.005 * epoch * (1 + random.gauss(0, 0.1))
-        adjusted = min(1.0, result["avg_reward"] + bonus)
-        reward_history.append(round(adjusted, 4))
-
-        if epoch % 5 == 0:
-            print(f"  Epoch {epoch:3d} | Avg Reward: {adjusted:.4f}")
-
-    # Save results
-    results = {
-        "task_id": task_id,
-        "epochs": len(reward_history),
-        "reward_history": reward_history,
-        "final_avg_reward": reward_history[-1],
-        "improvement": round(reward_history[-1] - reward_history[0], 4),
-        "note": "Mock training for demonstration",
-    }
-
-    os.makedirs("assets", exist_ok=True)
-    with open("assets/training_results.json", "w") as f:
-        json.dump(results, f, indent=2)
-
-    print(f"\n  Mock training complete.")
-    print(f"  Improvement: {results['improvement']:+.4f}")
-    print(f"  Results saved to assets/training_results.json")
-
+    plt.savefig('assets/reward_curve.png', dpi=150, bbox_inches='tight', facecolor=fig.get_facecolor())
+    print("Saved training curve to assets/reward_curve.png")
 
 if __name__ == "__main__":
-    task = sys.argv[1] if len(sys.argv) > 1 else "stabilize_economy"
-    epochs = int(sys.argv[2]) if len(sys.argv) > 2 else 50
-    train_ppo(task, epochs)
+    train_ppo()

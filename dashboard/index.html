@@ -29,7 +29,7 @@
             <div class="turn-display">
                 <span class="turn-label">TURN</span>
                 <span class="turn-number" id="turn-number">0</span>
-                <span class="turn-max">/ 50</span>
+                <span class="turn-max">/ <span id="turn-max-display">50</span></span>
             </div>
         </div>
         <div class="header-right">
@@ -50,6 +50,11 @@
                 <option value="control_crisis">🔴 Social Crisis (Hard)</option>
             </select>
         </div>
+        <div class="control-group" style="display: flex; align-items: center; gap: 10px; background: rgba(16, 185, 129, 0.1); padding: 4px 12px; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.4); box-shadow: 0 0 15px rgba(16, 185, 129, 0.2);">
+            <label for="turns-input" style="color: #10b981; font-weight: 700; text-shadow: 0 0 8px rgba(16,185,129,0.5);">TURNS</label>
+            <input type="number" id="turns-input" value="50" min="5" max="200" style="width: 120px; background: rgba(15, 23, 42, 0.9); border: 2px solid #10b981; border-radius: 6px; color: #fff; padding: 4px 8px; font-family: 'Inter', sans-serif; font-weight: bold; font-size: 14px; text-align: center; outline: none; box-shadow: inset 0 2px 4px rgba(0,0,0,0.5), 0 0 10px rgba(16,185,129,0.3);">
+            <button id="btn-start-nav" class="btn btn-glow" style="padding: 4px 16px; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; border-radius: 6px;" onclick="runFullEpisode()">▶ START</button>
+        </div>
         <div class="control-group">
             <label for="speed-slider">SPEED</label>
             <input type="range" id="speed-slider" min="100" max="2000" value="800" step="100">
@@ -59,7 +64,7 @@
             <button id="btn-reset" class="btn btn-secondary" onclick="resetEnv()">↺ Reset</button>
             <button id="btn-step" class="btn btn-primary" onclick="runStep()">▶ Step</button>
             <button id="btn-autoplay" class="btn btn-accent" onclick="toggleAutoplay()">⏩ Auto</button>
-            <button id="btn-episode" class="btn btn-glow" onclick="runFullEpisode()">🚀 Full Episode</button>
+            <button id="btn-episode" class="btn btn-glow" onclick="runFullEpisode()">🚀 Start Simulation</button>
         </div>
     </div>
 
@@ -72,47 +77,47 @@
                 <div class="stat-card" id="stat-population">
                     <div class="stat-icon">👥</div>
                     <span class="stat-label">Population</span>
-                    <span class="stat-value" id="val-population">10,000,000</span>
+                    <span class="stat-value" id="val-population">--</span>
                 </div>
                 <div class="stat-card" id="stat-gdp">
                     <div class="stat-icon">💰</div>
                     <span class="stat-label">GDP</span>
-                    <span class="stat-value" id="val-gdp">$500.0B</span>
+                    <span class="stat-value" id="val-gdp">--</span>
                 </div>
                 <div class="stat-card highlight-cyan" id="stat-employment">
                     <div class="stat-icon">💼</div>
                     <span class="stat-label">Employment</span>
-                    <span class="stat-value" id="val-employment">90.0%</span>
-                    <div class="stat-bar"><div class="stat-bar-fill" id="bar-employment" style="width:90%"></div></div>
+                    <span class="stat-value" id="val-employment">--</span>
+                    <div class="stat-bar"><div class="stat-bar-fill" id="bar-employment" style="width:0%"></div></div>
                 </div>
                 <div class="stat-card highlight-red" id="stat-inflation">
                     <div class="stat-icon">📈</div>
                     <span class="stat-label">Inflation</span>
-                    <span class="stat-value" id="val-inflation">4.0%</span>
-                    <div class="stat-bar"><div class="stat-bar-fill bar-red" id="bar-inflation" style="width:40%"></div></div>
+                    <span class="stat-value" id="val-inflation">--</span>
+                    <div class="stat-bar"><div class="stat-bar-fill bar-red" id="bar-inflation" style="width:0%"></div></div>
                 </div>
                 <div class="stat-card highlight-green" id="stat-satisfaction">
                     <div class="stat-icon">😊</div>
                     <span class="stat-label">Satisfaction</span>
-                    <span class="stat-value" id="val-satisfaction">65.0%</span>
-                    <div class="stat-bar"><div class="stat-bar-fill bar-green" id="bar-satisfaction" style="width:65%"></div></div>
+                    <span class="stat-value" id="val-satisfaction">--</span>
+                    <div class="stat-bar"><div class="stat-bar-fill bar-green" id="bar-satisfaction" style="width:0%"></div></div>
                 </div>
                 <div class="stat-card highlight-purple" id="stat-health">
                     <div class="stat-icon">🏥</div>
                     <span class="stat-label">Health</span>
-                    <span class="stat-value" id="val-health">75.0%</span>
-                    <div class="stat-bar"><div class="stat-bar-fill bar-purple" id="bar-health" style="width:75%"></div></div>
+                    <span class="stat-value" id="val-health">--</span>
+                    <div class="stat-bar"><div class="stat-bar-fill bar-purple" id="bar-health" style="width:0%"></div></div>
                 </div>
                 <div class="stat-card highlight-orange" id="stat-crime">
                     <div class="stat-icon">🚨</div>
                     <span class="stat-label">Crime</span>
-                    <span class="stat-value" id="val-crime">8.0%</span>
-                    <div class="stat-bar"><div class="stat-bar-fill bar-orange" id="bar-crime" style="width:8%"></div></div>
+                    <span class="stat-value" id="val-crime">--</span>
+                    <div class="stat-bar"><div class="stat-bar-fill bar-orange" id="bar-crime" style="width:0%"></div></div>
                 </div>
                 <div class="stat-card" id="stat-budget">
                     <div class="stat-icon">🏦</div>
                     <span class="stat-label">Budget</span>
-                    <span class="stat-value" id="val-budget">0.0%</span>
+                    <span class="stat-value" id="val-budget">--</span>
                 </div>
             </div>
         </section>
@@ -138,23 +143,23 @@
             <div class="resource-bars">
                 <div class="resource-item">
                     <span class="resource-label">🌾 Food</span>
-                    <div class="resource-bar"><div class="resource-fill food" id="res-food" style="width:80%"></div></div>
-                    <span class="resource-pct" id="pct-food">80%</span>
+                    <div class="resource-bar"><div class="resource-fill food" id="res-food" style="width:0%"></div></div>
+                    <span class="resource-pct" id="pct-food">--</span>
                 </div>
                 <div class="resource-item">
                     <span class="resource-label">⚡ Energy</span>
-                    <div class="resource-bar"><div class="resource-fill energy" id="res-energy" style="width:75%"></div></div>
-                    <span class="resource-pct" id="pct-energy">75%</span>
+                    <div class="resource-bar"><div class="resource-fill energy" id="res-energy" style="width:0%"></div></div>
+                    <span class="resource-pct" id="pct-energy">--</span>
                 </div>
                 <div class="resource-item">
                     <span class="resource-label">💊 Medical</span>
-                    <div class="resource-bar"><div class="resource-fill medical" id="res-medical" style="width:70%"></div></div>
-                    <span class="resource-pct" id="pct-medical">70%</span>
+                    <div class="resource-bar"><div class="resource-fill medical" id="res-medical" style="width:0%"></div></div>
+                    <span class="resource-pct" id="pct-medical">--</span>
                 </div>
                 <div class="resource-item">
                     <span class="resource-label">🏗 Infra</span>
-                    <div class="resource-bar"><div class="resource-fill infra" id="res-infra" style="width:65%"></div></div>
-                    <span class="resource-pct" id="pct-infra">65%</span>
+                    <div class="resource-bar"><div class="resource-fill infra" id="res-infra" style="width:0%"></div></div>
+                    <span class="resource-pct" id="pct-infra">--</span>
                 </div>
             </div>
             <!-- Events -->
@@ -194,18 +199,18 @@
             <div class="emergent-metrics">
                 <div class="emergent-card">
                     <span class="em-label">Wealth Inequality (Gini)</span>
-                    <span class="em-value" id="em-gini">0.30</span>
-                    <div class="em-bar"><div class="em-fill gini-fill" id="em-gini-bar" style="width:30%"></div></div>
+                    <span class="em-value" id="em-gini">--</span>
+                    <div class="em-bar"><div class="em-fill gini-fill" id="em-gini-bar" style="width:0%"></div></div>
                 </div>
                 <div class="emergent-card">
                     <span class="em-label">Social Unrest</span>
-                    <span class="em-value" id="em-unrest">0.10</span>
-                    <div class="em-bar"><div class="em-fill unrest-fill" id="em-unrest-bar" style="width:10%"></div></div>
+                    <span class="em-value" id="em-unrest">--</span>
+                    <div class="em-bar"><div class="em-fill unrest-fill" id="em-unrest-bar" style="width:0%"></div></div>
                 </div>
                 <div class="emergent-card">
                     <span class="em-label">Cooperation Index</span>
-                    <span class="em-value" id="em-coop">0.70</span>
-                    <div class="em-bar"><div class="em-fill coop-fill" id="em-coop-bar" style="width:70%"></div></div>
+                    <span class="em-value" id="em-coop">--</span>
+                    <div class="em-bar"><div class="em-fill coop-fill" id="em-coop-bar" style="width:0%"></div></div>
                 </div>
             </div>
             <div id="insights-log" class="insights-log">
@@ -219,6 +224,6 @@
         <span class="footer-tag">OpenEnv Compatible • Built for Competition 🏆</span>
     </footer>
 
-    <script src="/dashboard/app.js"></script>
+    <script src="/dashboard/app.js?v=2"></script>
 </body>
 </html>

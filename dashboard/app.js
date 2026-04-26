@@ -28,7 +28,7 @@ let activeChartId = 'main';
 // ============================================================
 // Init
 // ============================================================
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     initCharts();
     document.getElementById('speed-slider').addEventListener('input', (e) => {
         document.getElementById('speed-label').textContent = e.target.value + 'ms';
@@ -37,6 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
             autoplayInterval = setInterval(runStep, parseInt(e.target.value));
         }
     });
+    // Auto-initialize on page load so Step/Auto work immediately
+    await resetEnv();
 });
 
 // ============================================================
@@ -44,19 +46,43 @@ document.addEventListener('DOMContentLoaded', () => {
 // ============================================================
 async function resetEnv() {
     const taskId = document.getElementById('task-select').value;
+    const turnsInput = document.getElementById('turns-input');
+    let maxSteps = parseInt(turnsInput.value) || 50;
+
+    // Validate
+    if (maxSteps < 5) { maxSteps = 5; turnsInput.value = 5; }
+    if (maxSteps > 200) { maxSteps = 200; turnsInput.value = 200; }
+
+    document.getElementById('turn-max-display').textContent = maxSteps;
+
     stopAutoplay();
     totalReward = 0;
     stepCount = 0;
     clearHistories();
+    setStatus('Initializing...', 'running');
 
     try {
         const res = await fetch(`${API}/reset`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ task_id: taskId }),
+            body: JSON.stringify({ task_id: taskId, max_steps: maxSteps }),
         });
         const data = await res.json();
         updateDashboard(data.observation, null, null);
+
+        // Fetch full state to get emergent metrics immediately
+        const stateRes = await fetch(`${API}/state`);
+        const state = await stateRes.json();
+        if (state && state.emergent) {
+            const em = state.emergent;
+            document.getElementById('em-gini').textContent  = em.wealth_inequality.toFixed(2);
+            document.getElementById('em-unrest').textContent = em.social_unrest.toFixed(2);
+            document.getElementById('em-coop').textContent  = em.cooperation_index.toFixed(2);
+            setBar('em-gini-bar',   em.wealth_inequality  * 100);
+            setBar('em-unrest-bar', em.social_unrest      * 100);
+            setBar('em-coop-bar',   em.cooperation_index  * 100);
+        }
+
         setStatus('Ready', '');
         document.getElementById('total-reward').textContent = '0.000';
         document.getElementById('turn-number').textContent = '0';
@@ -77,6 +103,21 @@ async function runStep() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ use_agents: true }),
         });
+
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const detail = errData.detail || `HTTP ${res.status}`;
+            console.error('Step error:', detail);
+            setStatus(`Error: ${detail}`, 'done');
+            stopAutoplay();
+            // If env is not initialized, auto-reset and retry once
+            if (res.status === 400 || res.status === 500) {
+                console.warn('Auto-resetting environment and retrying...');
+                await resetEnv();
+            }
+            return;
+        }
+
         const data = await res.json();
 
         stepCount++;
@@ -87,43 +128,69 @@ async function runStep() {
 
         if (data.done) {
             stopAutoplay();
-            setStatus('Done', 'done');
+            setStatus('Episode Done ✅', 'done');
         } else {
             setStatus('Ready', '');
         }
     } catch (err) {
         console.error('Step failed:', err);
-        setStatus('Error', 'done');
+        setStatus('Network Error', 'done');
         stopAutoplay();
     }
 }
 
 async function runFullEpisode() {
-    await resetEnv();
-    const speed = 150;
-    setStatus('Running Episode...', 'running');
+    const turnsInput = document.getElementById('turns-input');
+    const taskId = document.getElementById('task-select').value;
+    let maxSteps = parseInt(turnsInput.value) || 50;
+    if (maxSteps < 5) maxSteps = 5;
+    if (maxSteps > 200) maxSteps = 200;
 
-    for (let i = 0; i < 50; i++) {
-        try {
-            const res = await fetch(`${API}/step`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ use_agents: true }),
-            });
-            const data = await res.json();
-            stepCount++;
-            totalReward += data.reward;
-            updateDashboard(data.observation, data.reward, data.info);
-            document.getElementById('total-reward').textContent = totalReward.toFixed(3);
+    turnsInput.value = maxSteps;
+    document.getElementById('turn-max-display').textContent = maxSteps;
 
-            if (data.done) break;
-            await sleep(speed);
-        } catch (err) {
-            console.error('Episode step failed:', err);
-            break;
+    stopAutoplay();
+    totalReward = 0;
+    stepCount = 0;
+    clearHistories();
+    setStatus('Running Simulation Backend...', 'running');
+
+    try {
+        const res = await fetch(`${API}/start-simulation`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ task_id: taskId, max_steps: maxSteps }),
+        });
+        
+        if (!res.ok) {
+            throw new Error(`HTTP error ${res.status}`);
         }
+        
+        const data = await res.json();
+        
+        setStatus('Visualizing Trajectory...', 'running');
+        
+        const stepLog = data.step_log || [];
+        const speed = 200;
+
+        for (let i = 0; i < stepLog.length; i++) {
+            const stepData = stepLog[i];
+            stepCount++;
+            totalReward += stepData.reward;
+            
+            // Reconstruct info if it's missing (it was added recently to backend)
+            const info = stepData.info || {};
+            updateDashboard(stepData.obs, stepData.reward, info);
+            document.getElementById('total-reward').textContent = totalReward.toFixed(3);
+            
+            await sleep(speed);
+        }
+        
+        setStatus('Done', 'done');
+    } catch (err) {
+        console.error('Simulation failed:', err);
+        setStatus('Error', 'done');
     }
-    setStatus('Done', 'done');
 }
 
 // ============================================================
@@ -479,6 +546,15 @@ function setStatus(text, cls) {
     document.getElementById('status-text').textContent = text;
     const badge = document.getElementById('status-badge');
     badge.className = 'status-badge ' + (cls || '');
+
+    // Disable inputs when running
+    const isRunning = cls === 'running';
+    const turnsInput = document.getElementById('turns-input');
+    const taskSelect = document.getElementById('task-select');
+    const btnStartNav = document.getElementById('btn-start-nav');
+    if (turnsInput) turnsInput.disabled = isRunning;
+    if (taskSelect) taskSelect.disabled = isRunning;
+    if (btnStartNav) btnStartNav.disabled = isRunning;
 }
 
 function clearHistories() {

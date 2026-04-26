@@ -1,85 +1,99 @@
 """
-Multi-Agent Orchestrator
+CivicAI Agent Orchestrator
 
-Architecture: Planner → Policy Generator → Critic → Memory → Execution
-
-Coordinates the full agent pipeline for each environment step.
+Coordinates the Analyst -> Policy -> Critic loop and returns 
+the final Action and DebateRound for the environment.
 """
-
 from __future__ import annotations
+from civicai.models import SocietyState, Action, DebateRound, Vote
+from agents.analyst import AnalystAgent
+from agents.policy import PolicyAgent
+from agents.critic import CriticAgent
+from agents.memory import AgentMemory
+from civicai.environment import CivicAIEnv
 from typing import Any
 
-from civicai.models import Action, Observation, DebateRound
-from civicai.environment import CivicAIEnv
-from agents.debate import DebateSystem
-
-
 class Orchestrator:
-    """Coordinates multi-agent decision-making for the CivicAI environment."""
-
-    def __init__(self, env: CivicAIEnv) -> None:
+    def __init__(self, env: CivicAIEnv):
         self.env = env
-        self.debate_system = DebateSystem()
-        self.step_log: list[dict[str, Any]] = []
+        self.analyst = AnalystAgent()
+        self.policy = PolicyAgent()
+        self.critic = CriticAgent()
+        self.memory = AgentMemory()
+        self.debate_history = []
 
-    def reset(self, task_id: str = "stabilize_economy") -> Observation:
-        """Reset environment and agent state."""
-        self.debate_system = DebateSystem()
-        self.step_log = []
-        return self.env.reset(task_id)
+    def reset(self, task_id: str = "stabilize_economy", max_steps: int | None = None):
+        self.debate_history = []
+        return self.env.reset(task_id, max_steps)
 
-    def run_step(self, obs: Observation) -> tuple[Observation, float, bool, dict[str, Any]]:
-        """Execute one full planning → debate → action cycle."""
-        state = self.env.current_state
-        gini = state.emergent.wealth_inequality if state else 0.3
-        unrest = state.emergent.social_unrest if state else 0.1
-
-        # Multi-agent debate produces final action
-        action, debate_round = self.debate_system.debate_and_decide(
-            obs, gini=gini, unrest=unrest
+    def decide_action(self, state: SocietyState) -> tuple[Action, DebateRound]:
+        """Run the multi-agent decision loop."""
+        
+        # 1. Analyst reviews state
+        analyst_msg = self.analyst.analyze_state(state)
+        
+        # 2. Policy proposes action
+        action, policy_msg = self.policy.propose_action(state, analyst_msg)
+        
+        # 3. Critic evaluates action
+        critic_msg = self.critic.critique_action(state, action)
+        
+        # Calculate consensus
+        consensus_score = 1.0 if critic_msg.vote == Vote.APPROVE else 0.0
+        
+        # 4. Save to memory (placeholder for reward, filled later by env)
+        context = analyst_msg.reasoning
+        critique = critic_msg.reasoning
+        self.memory.add_record(state.turn, context, action.model_dump(), 0.0, critique)
+        
+        debate_round = DebateRound(
+            turn=state.turn,
+            messages=[analyst_msg, policy_msg, critic_msg],
+            final_decision="Action Approved" if critic_msg.vote == Vote.APPROVE else "Action Forced Despite Critic Rejection",
+            consensus_score=consensus_score
         )
+        
+        return action, debate_round
 
-        # Execute action in environment
-        new_obs, reward, done, info = self.env.step(action)
+    def run_step(self, obs=None) -> tuple[Any, float, bool, dict[str, Any]]:
+        state = self.env.current_state
+        action, debate = self.decide_action(state)
+        self.debate_history.append(debate)
+        
+        obs, reward, done, info = self.env.step(action)
+        info["debate"] = debate.model_dump()
+        return obs, reward, done, info
 
-        # Store debate in environment state
-        if self.env.current_state:
-            self.env.current_state.debate_log.append(debate_round.model_dump())
-
-        # Log step
-        self.step_log.append({
-            "turn": obs.turn,
-            "action": action.model_dump(),
-            "reward": reward,
-            "debate_consensus": debate_round.consensus_score,
-            "debate_decision": debate_round.final_decision,
-        })
-
-        info["debate"] = debate_round.model_dump()
-        return new_obs, reward, done, info
-
-    def run_episode(self, task_id: str = "stabilize_economy") -> dict[str, Any]:
-        """Run a complete episode with multi-agent coordination."""
-        obs = self.reset(task_id)
+    def run_episode(self, task_id: str, max_steps: int | None = None) -> dict[str, Any]:
+        obs = self.reset(task_id, max_steps)
         total_reward = 0.0
-        rewards = []
+        done = False
+        steps = 0
+        reward_curve: list[float] = []
+        step_log: list[dict[str, Any]] = []
 
-        for step in range(50):
-            obs, reward, done, info = self.run_step(obs)
+        while not done:
+            obs, reward, done, info = self.run_step()
             total_reward += reward
-            rewards.append(reward)
+            steps += 1
+            reward_curve.append(round(reward, 4))
+            step_log.append({
+                "turn": obs.turn,
+                "reward": round(reward, 4),
+                "obs": obs.model_dump(),
+                "info": self.env._sanitize_info(info) if hasattr(self.env, "_sanitize_info") else info,
+            })
 
-            if done:
-                break
+        avg_reward = total_reward / max(1, steps)
+        emergent_summary = self.env.tracker.get_summary() if self.env.tracker else {}
 
         return {
             "task_id": task_id,
             "total_reward": round(total_reward, 4),
-            "avg_reward": round(total_reward / max(1, len(rewards)), 4),
-            "steps": len(rewards),
-            "reward_curve": rewards,
+            "avg_reward": round(avg_reward, 4),
+            "steps": steps,
+            "reward_curve": reward_curve,
+            "step_log": step_log,
             "final_observation": obs.model_dump(),
-            "emergent_summary": self.env.tracker.get_summary(),
-            "debate_count": len(self.debate_system.debate_history),
-            "step_log": self.step_log,
+            "emergent_summary": emergent_summary,
         }

@@ -2,17 +2,24 @@
 fastapi>=0.104.0
 uvicorn[standard]>=0.24.0
 pydantic>=2.5.0
+openenv
+
+# Data Pipelines
+wbgapi
+pandas
+requests
 
 # Simulation & Math
 numpy>=1.24.0
 
-# LLM Integration (baseline inference)
+# LLM Integration (optional - set OPENAI_API_KEY to enable)
 openai>=1.6.0
+# litellm>=1.0.0  # Requires Windows Long Path support. Enable manually if needed.
 
 # Visualization & Metrics
 matplotlib>=3.7.0
 
-# Training (optional - requires GPU)
-# trl>=0.7.0
-# torch>=2.0.0
-# transformers>=4.35.0
+# Training (TRL PPO)
+trl>=0.7.0
+torch>=2.0.0
+transformers>=4.35.0

@@ -1,49 +1,97 @@
 """
 CivicAI Reward System
 
-Weighted, hard-to-game reward function with task-specific overrides and penalties.
+Implements the OpenEnv Rubric pattern for a rich, hard-to-game reward signal.
 """
 
 from __future__ import annotations
-from civicai.models import Action, Reward, SocietyState
+from typing import Protocol
 
-DEFAULT_WEIGHTS = {
-    "economic": 0.25, "health": 0.25, "satisfaction": 0.20,
-    "crime_control": 0.15, "resource_efficiency": 0.15,
-}
+from civicai.models import Action, Reward, SocietyState, RubricResult
 
-def _economic_score(s: SocietyState) -> float:
-    inf = max(0.0, 1.0 - abs(s.inflation - 0.04) / 0.10)
-    emp = s.employment_rate
-    gdp = min(1.0, max(0.0, (s.gdp_growth + 0.05) / 0.10))
-    return 0.4 * inf + 0.4 * emp + 0.2 * gdp
+class Rubric(Protocol):
+    def evaluate(self, state: SocietyState, action: Action) -> RubricResult: ...
 
-def _health_score(s: SocietyState) -> float:
-    return max(0.0, s.health_index - 0.5 * s.infection_rate)
+class EconomicStabilityRubric:
+    def evaluate(self, state: SocietyState, action: Action) -> RubricResult:
+        # Hard to game: penalize high inflation heavily, even if GDP/employment are good
+        inf_penalty = max(0.0, abs(state.inflation - 0.04) / 0.10)
+        inf_score = max(0.0, 1.0 - inf_penalty)
+        emp_score = state.employment_rate
+        gdp_score = min(1.0, max(0.0, (state.gdp_growth + 0.05) / 0.10))
+        
+        score = 0.4 * inf_score + 0.4 * emp_score + 0.2 * gdp_score
+        
+        # Severe penalty if hyperinflation
+        if state.inflation > 0.20:
+            score *= 0.5
+            
+        return RubricResult(
+            score=round(score, 4),
+            weight=0.25,
+            reasoning="Evaluates economic health, penalizing hyperinflation despite growth.",
+            metrics_used={"inflation": round(state.inflation, 4), "employment": round(state.employment_rate, 4), "gdp_growth": round(state.gdp_growth, 4)}
+        )
 
-def _satisfaction_score(s: SocietyState) -> float:
-    return s.public_satisfaction
+class PublicHealthRubric:
+    def evaluate(self, state: SocietyState, action: Action) -> RubricResult:
+        score = max(0.0, state.health_index - 0.5 * state.infection_rate)
+        return RubricResult(
+            score=round(score, 4),
+            weight=0.25,
+            reasoning="Measures population health capacity vs active infection rate.",
+            metrics_used={"health_index": round(state.health_index, 4), "infection_rate": round(state.infection_rate, 4)}
+        )
 
-def _crime_control_score(s: SocietyState) -> float:
-    return max(0.0, 1.0 - s.crime_rate * 2.5)
+class SocialCohesionRubric:
+    def evaluate(self, state: SocietyState, action: Action) -> RubricResult:
+        # Hard to game: check wealth inequality. Pure satisfaction isn't enough if inequality is huge.
+        ineq_penalty = state.emergent.wealth_inequality * 0.5
+        score = max(0.0, state.public_satisfaction - ineq_penalty)
+        return RubricResult(
+            score=round(score, 4),
+            weight=0.20,
+            reasoning="Balances raw public satisfaction against structural wealth inequality.",
+            metrics_used={"satisfaction": round(state.public_satisfaction, 4), "wealth_inequality": round(state.emergent.wealth_inequality, 4)}
+        )
 
-def _resource_efficiency_score(s: SocietyState) -> float:
-    budget = min(1.0, max(0.0, s.budget_balance + 0.5))
-    res = (s.food_reserves + s.energy_reserves + s.medical_supplies + s.infrastructure) / 4.0
-    return 0.4 * budget + 0.6 * res
+class SustainabilityRubric:
+    def evaluate(self, state: SocietyState, action: Action) -> RubricResult:
+        # Hard to game: penalize deficit spending.
+        budget_score = min(1.0, max(0.0, state.budget_balance + 0.5))
+        res = (state.food_reserves + state.energy_reserves + state.medical_supplies + state.infrastructure) / 4.0
+        score = 0.4 * budget_score + 0.6 * res
+        return RubricResult(
+            score=round(score, 4),
+            weight=0.15,
+            reasoning="Checks if the society is borrowing from the future (deficit/resource drain).",
+            metrics_used={"budget_balance": round(state.budget_balance, 4), "avg_resources": round(res, 4)}
+        )
+
+class CrimeControlRubric:
+    def evaluate(self, state: SocietyState, action: Action) -> RubricResult:
+        score = max(0.0, 1.0 - state.crime_rate * 2.5)
+        return RubricResult(
+            score=round(score, 4),
+            weight=0.15,
+            reasoning="Evaluates internal security and crime levels.",
+            metrics_used={"crime_rate": round(state.crime_rate, 4)}
+        )
 
 def _compute_penalties(s: SocietyState, a: Action) -> dict[str, float]:
     p: dict[str, float] = {}
-    if s.budget_balance < -0.20:
-        p["budget_deficit"] = -0.3
-    if s.public_satisfaction < 0.15:
-        p["satisfaction_collapse"] = -0.2
-    if s.gdp < 50.0:
+    
+    # Smooth penalty for deficit
+    if s.budget_balance < 0.0:
+        p["budget_deficit"] = round(max(-0.5, s.budget_balance * 1.5), 4)
+        
+    # Smooth penalty for low satisfaction
+    if s.public_satisfaction < 0.30:
+        p["satisfaction_collapse"] = round(-0.5 * (0.30 - s.public_satisfaction) / 0.30, 4)
+        
+    if s.gdp < 100.0:
         p["gdp_collapse"] = -0.5
-    if s.inflation > 0.20:
-        p["hyperinflation"] = -0.2
-    if s.employment_rate < 0.50:
-        p["mass_unemployment"] = -0.3
+        
     if len(s.action_history) >= 5:
         recent = s.action_history[-5:]
         if all(
@@ -52,28 +100,31 @@ def _compute_penalties(s: SocietyState, a: Action) -> dict[str, float]:
             for r in recent[1:]
         ):
             p["action_repetition"] = -0.1
-    if s.emergent.wealth_inequality > 0.7:
-        p["extreme_inequality"] = -0.15
     return p
 
-def compute_reward(
-    state: SocietyState, action: Action,
-    weights: dict[str, float] | None = None,
-) -> Reward:
-    w = weights or DEFAULT_WEIGHTS
-    breakdown = {
-        "economic": _economic_score(state),
-        "health": _health_score(state),
-        "satisfaction": _satisfaction_score(state),
-        "crime_control": _crime_control_score(state),
-        "resource_efficiency": _resource_efficiency_score(state),
+def compute_reward(state: SocietyState, action: Action) -> Reward:
+    rubrics: dict[str, Rubric] = {
+        "economic": EconomicStabilityRubric(),
+        "health": PublicHealthRubric(),
+        "social": SocialCohesionRubric(),
+        "sustainability": SustainabilityRubric(),
+        "crime": CrimeControlRubric(),
     }
-    base_score = sum(w.get(k, 0.0) * v for k, v in breakdown.items())
+    
+    results: dict[str, RubricResult] = {}
+    base_score = 0.0
+    
+    for name, rubric in rubrics.items():
+        res = rubric.evaluate(state, action)
+        results[name] = res
+        base_score += res.score * res.weight
+        
     penalties = _compute_penalties(state, action)
     total_penalty = sum(penalties.values())
     final_score = max(0.0, min(1.0, base_score + total_penalty))
+    
     return Reward(
         score=round(final_score, 4),
-        breakdown={k: round(v, 4) for k, v in breakdown.items()},
-        penalties={k: round(v, 4) for k, v in penalties.items()},
+        rubrics=results,
+        penalties={k: round(v, 4) for k, v in penalties.items()}
     )

@@ -1,0 +1,140 @@
+{
+  "2000": {
+    "gdp_growth": 4.07758575682804,
+    "inflation": 3.37685727149929,
+    "unemployment": 3.992,
+    "life_expectancy": 76.6365853658537
+  },
+  "2001": {
+    "gdp_growth": 0.955538348341605,
+    "inflation": 2.82617111885407,
+    "unemployment": 4.731,
+    "life_expectancy": 76.8365853658537
+  },
+  "2002": {
+    "gdp_growth": 1.70044732643726,
+    "inflation": 1.58603162650601,
+    "unemployment": 5.783,
+    "life_expectancy": 76.9365853658537
+  },
+  "2003": {
+    "gdp_growth": 2.79560596320081,
+    "inflation": 2.27009497336115,
+    "unemployment": 5.989,
+    "life_expectancy": 77.0365853658537
+  },
+  "2004": {
+    "gdp_growth": 3.84777169556921,
+    "inflation": 2.67723669309172,
+    "unemployment": 5.529,
+    "life_expectancy": 77.4878048780488
+  },
+  "2005": {
+    "gdp_growth": 3.48354993555606,
+    "inflation": 3.3927468454955,
+    "unemployment": 5.084,
+    "life_expectancy": 77.4878048780488
+  },
+  "2006": {
+    "gdp_growth": 2.78453963650701,
+    "inflation": 3.22594410070404,
+    "unemployment": 4.623,
+    "life_expectancy": 77.6878048780488
+  },
+  "2007": {
+    "gdp_growth": 2.00385829784946,
+    "inflation": 2.85267248150138,
+    "unemployment": 4.622,
+    "life_expectancy": 77.9878048780488
+  },
+  "2008": {
+    "gdp_growth": 0.113587249881704,
+    "inflation": 3.839100296651,
+    "unemployment": 5.784,
+    "life_expectancy": 78.0390243902439
+  },
+  "2009": {
+    "gdp_growth": -2.57650022958367,
+    "inflation": -0.355546266299747,
+    "unemployment": 9.254,
+    "life_expectancy": 78.390243902439
+  },
+  "2010": {
+    "gdp_growth": 2.69519257744442,
+    "inflation": 1.6400434423899,
+    "unemployment": 9.633,
+    "life_expectancy": 78.5414634146342
+  },
+  "2011": {
+    "gdp_growth": 1.56440685763506,
+    "inflation": 3.156841568622,
+    "unemployment": 8.949,
+    "life_expectancy": 78.6414634146341
+  },
+  "2012": {
+    "gdp_growth": 2.28911338669843,
+    "inflation": 2.06933726526067,
+    "unemployment": 8.069,
+    "life_expectancy": 78.7414634146342
+  },
+  "2013": {
+    "gdp_growth": 2.11783009790057,
+    "inflation": 1.46483265562717,
+    "unemployment": 7.375,
+    "life_expectancy": 78.7414634146342
+  },
+  "2014": {
+    "gdp_growth": 2.52381981363968,
+    "inflation": 1.62222297740817,
+    "unemployment": 6.168,
+    "life_expectancy": 78.8414634146341
+  },
+  "2015": {
+    "gdp_growth": 2.94555045484053,
+    "inflation": 0.118627135552451,
+    "unemployment": 5.28,
+    "life_expectancy": 78.690243902439
+  },
+  "2016": {
+    "gdp_growth": 1.81945147788167,
+    "inflation": 1.26158320570536,
+    "unemployment": 4.869,
+    "life_expectancy": 78.5390243902439
+  },
+  "2017": {
+    "gdp_growth": 2.45762229852507,
+    "inflation": 2.13011000365961,
+    "unemployment": 4.355,
+    "life_expectancy": 78.5390243902439
+  },
+  "2018": {
+    "gdp_growth": 2.96650506901305,
+    "inflation": 2.44258329692817,
+    "unemployment": 3.896,
+    "life_expectancy": 78.6390243902439
+  },
+  "2019": {
+    "gdp_growth": 2.58382533412825,
+    "inflation": 1.81221007526021,
+    "unemployment": 3.669,
+    "life_expectancy": 78.7878048780488
+  },
+  "2020": {
+    "gdp_growth": -2.16302914036166,
+    "inflation": 1.23358439630629,
+    "unemployment": 8.055,
+    "life_expectancy": 76.9804878048781
+  },
+  "2021": {
+    "gdp_growth": 6.05505293244555,
+    "inflation": 4.69785886363742,
+    "unemployment": 5.349,
+    "life_expectancy": 76.3292682926829
+  },
+  "2022": {
+    "gdp_growth": 2.51237531986017,
+    "inflation": 8.00279982052121,
+    "unemployment": 3.65,
+    "life_expectancy": 77.4341463414634
+  }
+}

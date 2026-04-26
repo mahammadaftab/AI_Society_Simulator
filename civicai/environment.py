@@ -26,11 +26,11 @@ class CivicAIEnv:
 
     # ----- OpenEnv API -----
 
-    def reset(self, task_id: str = "stabilize_economy") -> Observation:
+    def reset(self, task_id: str = "stabilize_economy", max_steps: int | None = None) -> Observation:
         """Initialize society state for the given task."""
         task = get_task(task_id)
         self._task_id = task_id
-        self._max_steps = task.max_steps
+        self._max_steps = max_steps if max_steps is not None else task.max_steps
         self._state = create_initial_state(task_id)
         self._tracker = EmergentTracker()
         self._tracker.record(self._state)
@@ -49,13 +49,13 @@ class CivicAIEnv:
 
         # Compute reward
         task = get_task(self._task_id)
-        reward = compute_reward(self._state, action, task.reward_weights)
+        reward = compute_reward(self._state, action)
         self._state.reward_history.append(reward.score)
 
         # Check termination
         done = False
         info: dict[str, Any] = {
-            "reward_breakdown": reward.breakdown,
+            "reward_rubrics": reward.model_dump()["rubrics"],
             "penalties": reward.penalties,
             "emergent": self._state.emergent.model_dump(),
         }
@@ -91,6 +91,16 @@ class CivicAIEnv:
         if self._state is None:
             return {}
         return self._state.model_dump()
+
+    def close(self) -> None:
+        """Clean up resources."""
+        pass
+
+    def seed(self, seed: int | None = None) -> None:
+        """Set seed for environment randomness."""
+        import random
+        if seed is not None:
+            random.seed(seed)
 
     # ----- Helpers -----
 

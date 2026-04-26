@@ -14,6 +14,7 @@ Endpoints:
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -33,10 +34,28 @@ from agents.orchestrator import Orchestrator
 # App Setup
 # ---------------------------------------------------------------------------
 
+# Global environment and orchestrator (initialized before lifespan)
+env = CivicAIEnv()
+orchestrator = Orchestrator(env)
+step_history: list[dict[str, Any]] = []
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Auto-reset the environment on server startup so Step/Auto work immediately."""
+    try:
+        orchestrator.reset("stabilize_economy")
+        print("[CivicAI] Environment auto-initialized with task: stabilize_economy")
+    except Exception as exc:
+        print(f"[CivicAI] WARNING: Could not auto-initialize environment: {exc}")
+    yield  # Server runs here
+
+
 app = FastAPI(
     title="CivicAI Society Simulator",
     description="Multi-agent society decision-making environment (OpenEnv compliant)",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -47,13 +66,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global environment and orchestrator
-env = CivicAIEnv()
-orchestrator = Orchestrator(env)
-
-# Step history for the dashboard
-step_history: list[dict[str, Any]] = []
-
 
 # ---------------------------------------------------------------------------
 # Request / Response Models
@@ -61,6 +73,12 @@ step_history: list[dict[str, Any]] = []
 
 class ResetRequest(BaseModel):
     task_id: str = "stabilize_economy"
+    max_steps: int | None = None
+
+
+class StartSimulationRequest(BaseModel):
+    task_id: str = "stabilize_economy"
+    max_steps: int = 50
 
 
 class StepRequest(BaseModel):
@@ -85,7 +103,7 @@ async def reset(req: ResetRequest) -> dict[str, Any]:
     global step_history
     step_history = []
     try:
-        obs = orchestrator.reset(req.task_id)
+        obs = orchestrator.reset(req.task_id, req.max_steps)
         step_history.append({"turn": 0, "observation": obs.model_dump()})
         return {
             "observation": obs.model_dump(),
@@ -100,12 +118,12 @@ async def reset(req: ResetRequest) -> dict[str, Any]:
 async def step(req: StepRequest) -> StepResponse:
     """Execute one step in the environment."""
     try:
+        # Auto-initialize if env was never reset (e.g. first page load)
+        if env._state is None:
+            orchestrator.reset("stabilize_economy")
+
         if req.use_agents or req.action is None:
-            # Get current observation
-            current_obs = env._observe() if env._state else None
-            if current_obs is None:
-                raise HTTPException(status_code=400, detail="Environment not initialized")
-            obs, reward, done, info = orchestrator.run_step(current_obs)
+            obs, reward, done, info = orchestrator.run_step()
         else:
             obs, reward, done, info = env.step(req.action)
 
@@ -126,7 +144,7 @@ async def step(req: StepRequest) -> StepResponse:
             info=safe_info,
         )
     except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/state")
@@ -157,9 +175,24 @@ async def get_metrics() -> dict[str, Any]:
         "total_steps": len(step_history),
         "emergent_summary": env.tracker.get_summary() if env.tracker else {},
         "debate_history": [
-            d.model_dump() for d in orchestrator.debate_system.debate_history[-10:]
+            d.model_dump() for d in orchestrator.debate_history[-10:]
         ],
     }
+
+
+@app.post("/start-simulation")
+async def start_simulation(req: StartSimulationRequest) -> dict[str, Any]:
+    """Run a complete episode and return the full trajectory."""
+    global step_history
+    step_history = []
+    result = orchestrator.run_episode(req.task_id, req.max_steps)
+    
+    # Sanitize info dictionary for JSON serialization
+    for step in result.get("step_log", []):
+        if "info" in step:
+            step["info"] = _sanitize_info(step["info"])
+            
+    return result
 
 
 @app.get("/health")
@@ -169,11 +202,11 @@ async def health_check() -> dict[str, str]:
 
 
 @app.get("/run-episode")
-async def run_episode(task_id: str = "stabilize_economy") -> dict[str, Any]:
+async def run_episode(task_id: str = "stabilize_economy", max_steps: int | None = None) -> dict[str, Any]:
     """Run a complete episode and return results."""
     global step_history
     step_history = []
-    result = orchestrator.run_episode(task_id)
+    result = orchestrator.run_episode(task_id, max_steps)
     return result
 
 

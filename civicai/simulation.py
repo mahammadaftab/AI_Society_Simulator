@@ -1,8 +1,9 @@
 """
 CivicAI Society Simulation Engine
 
-Deterministic-with-noise economic/social simulation.
-Models economics, health, crime, satisfaction, and random events.
+Data-driven economic/social simulation.
+Models economics, health, crime, satisfaction, and real-world events.
+Integrates with World Bank API and LLM-parsed news.
 """
 
 from __future__ import annotations
@@ -12,65 +13,19 @@ import random
 from typing import Any
 
 from civicai.models import Action, SocietyState, SubsidyPolicy
+from civicai.data_pipeline import RealWorldDataPipeline
+from civicai.llm_parser import LLMParser
 
-
-# ---------------------------------------------------------------------------
-# Random Events
-# ---------------------------------------------------------------------------
-
-EVENTS = {
-    "drought": {
-        "probability": 0.06,
-        "duration": 3,
-        "effects": {"food_reserves": -0.15, "gdp_growth": -0.01, "public_satisfaction": -0.05},
-        "description": "Severe drought reducing food production",
-    },
-    "pandemic_wave": {
-        "probability": 0.04,
-        "duration": 5,
-        "effects": {"infection_rate": 0.15, "health_index": -0.10, "gdp_growth": -0.02},
-        "description": "New pandemic wave spreading through population",
-    },
-    "recession": {
-        "probability": 0.05,
-        "duration": 4,
-        "effects": {"gdp_growth": -0.03, "employment_rate": -0.08, "public_satisfaction": -0.10},
-        "description": "Economic recession hitting markets",
-    },
-    "protest": {
-        "probability": 0.07,
-        "duration": 2,
-        "effects": {"public_satisfaction": -0.08, "crime_rate": 0.05, "gdp_growth": -0.005},
-        "description": "Large-scale public protests erupting",
-    },
-    "tech_boom": {
-        "probability": 0.05,
-        "duration": 3,
-        "effects": {"gdp_growth": 0.03, "employment_rate": 0.04, "education_quality": 0.05},
-        "description": "Technology sector experiencing rapid growth",
-    },
-    "natural_disaster": {
-        "probability": 0.03,
-        "duration": 2,
-        "effects": {"infrastructure": -0.12, "gdp_growth": -0.02, "health_index": -0.05},
-        "description": "Natural disaster damaging infrastructure",
-    },
-    "trade_deal": {
-        "probability": 0.06,
-        "duration": 4,
-        "effects": {"gdp_growth": 0.02, "food_reserves": 0.08, "energy_reserves": 0.06},
-        "description": "Favorable international trade agreement signed",
-    },
-}
+# Singletons for data fetching
+DATA_PIPELINE = RealWorldDataPipeline()
+LLM = LLMParser()
 
 
 def _clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, value))
 
-
 def _noise(scale: float = 0.01) -> float:
     return random.gauss(0, scale)
-
 
 # ---------------------------------------------------------------------------
 # Simulation Step
@@ -79,9 +34,24 @@ def _noise(scale: float = 0.01) -> float:
 def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     """
     Advance the society simulation by one turn (quarter).
-
     Mutates and returns the state.
     """
+    # Fetch Real-World Data Baseline for this turn
+    real_world_baseline = DATA_PIPELINE.step_forward()
+    news_feed = DATA_PIPELINE.get_real_world_news()
+    
+    # Parse unstructured news into modifiers
+    news_modifiers = LLM.parse_news_to_modifiers(news_feed)
+
+    # Log events for the turn
+    state.active_events = news_feed
+    if news_feed:
+        state.event_history.append({
+            "turn": state.turn,
+            "events": news_feed,
+            "modifiers": news_modifiers
+        })
+
     # Store action
     state.current_tax_rate = action.tax_rate
     state.current_healthcare_budget = action.healthcare_budget
@@ -106,9 +76,9 @@ def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     state.government_budget += state.tax_revenue - total_spending - subsidy_cost
     state.budget_balance = (state.tax_revenue - total_spending - subsidy_cost) / max(state.gdp, 1.0)
 
-    # --- Economic Model ---
-    # GDP growth responds to tax, subsidy, education, and events
-    tax_drag = -0.5 * max(0, action.tax_rate - 0.30)  # High tax drags growth
+    # --- Economic Model (Anchored to Real World Data) ---
+    # GDP growth is influenced by the World Bank baseline + agent actions + news
+    tax_drag = -0.5 * max(0, action.tax_rate - 0.30)
     education_boost = 0.3 * action.education_budget
     subsidy_boost = 0.0
     if action.subsidy_policy == SubsidyPolicy.TECHNOLOGY:
@@ -118,32 +88,46 @@ def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     elif action.subsidy_policy == SubsidyPolicy.AGRICULTURE:
         subsidy_boost = 0.008
 
-    base_growth = 0.02 + tax_drag + education_boost + subsidy_boost + _noise(0.005)
+    # Blend simulation mechanics with real-world baseline (converted from % to ratio)
+    baseline_gdp_growth = real_world_baseline.get("gdp_growth", 2.0) / 100.0
+    base_growth = baseline_gdp_growth + tax_drag + education_boost + subsidy_boost + news_modifiers.get("gdp_modifier", 0.0) + _noise(0.005)
+    
     state.gdp_growth = _clamp(base_growth, -0.15, 0.15)
     state.gdp = max(10.0, state.gdp * (1 + state.gdp_growth))
 
-    # Inflation: driven by spending vs revenue
+    # Inflation: driven by spending vs revenue + World Bank baseline
+    baseline_inflation = real_world_baseline.get("inflation", 2.0) / 100.0
     spending_ratio = (total_spending + subsidy_cost) / max(state.tax_revenue, 1.0)
     inflation_pressure = 0.02 * (spending_ratio - 1.0)
+    
     state.inflation = _clamp(
-        state.inflation + inflation_pressure + _noise(0.003),
+        baseline_inflation + inflation_pressure + news_modifiers.get("inflation_modifier", 0.0) + _noise(0.003),
         -0.05, 0.30
     )
 
-    # Employment: responds to GDP growth and education
+    # Employment: World Bank baseline + education + news
+    baseline_unemployment = real_world_baseline.get("unemployment", 5.0) / 100.0
+    baseline_employment = 1.0 - baseline_unemployment
+    
     employment_delta = (
         0.5 * state.gdp_growth +
         0.1 * action.education_budget -
         0.2 * max(0, state.inflation - 0.06) +
+        news_modifiers.get("employment_modifier", 0.0) +
         _noise(0.01)
     )
-    state.employment_rate = _clamp(state.employment_rate + employment_delta, 0.3, 0.99)
+    # Blend baseline with simulation delta
+    state.employment_rate = _clamp(baseline_employment + employment_delta, 0.3, 0.99)
 
     # --- Health Model ---
+    baseline_le = real_world_baseline.get("life_expectancy", 70.0)
+    # Normalize LE roughly 0-1 (min 40, max 90)
+    norm_le = _clamp((baseline_le - 40.0) / 50.0, 0.0, 1.0)
+    
     healthcare_effect = 0.15 * action.healthcare_budget
     infection_drag = -0.3 * state.infection_rate
     state.health_index = _clamp(
-        state.health_index + healthcare_effect + infection_drag - 0.02 + _noise(0.008),
+        (norm_le * 0.5 + state.health_index * 0.5) + healthcare_effect + infection_drag - 0.02 + _noise(0.008),
         0.05, 1.0
     )
 
@@ -182,12 +166,11 @@ def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     satisfaction_effect = -0.1 * state.public_satisfaction
     state.crime_rate = _clamp(
         state.crime_rate + unemployment_pressure + inequality_pressure +
-        police_effect + satisfaction_effect + _noise(0.008),
+        police_effect + satisfaction_effect + news_modifiers.get("crime_modifier", 0.0) + _noise(0.008),
         0.01, 0.6
     )
 
     # --- Satisfaction Model (with momentum / lag) ---
-    # Target satisfaction based on conditions
     economic_factor = 0.3 * state.employment_rate + 0.1 * _clamp(state.gdp_growth + 0.05, 0, 0.1) / 0.1
     health_factor = 0.2 * state.health_index
     crime_factor = 0.15 * (1 - state.crime_rate)
@@ -195,7 +178,7 @@ def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     service_quality = 0.1 * (action.healthcare_budget + action.education_budget)
 
     target_satisfaction = _clamp(
-        economic_factor + health_factor + crime_factor + tax_burden + service_quality,
+        economic_factor + health_factor + crime_factor + tax_burden + service_quality + news_modifiers.get("satisfaction_modifier", 0.0),
         0.0, 1.0
     )
     # Momentum: satisfaction moves slowly toward target
@@ -221,9 +204,6 @@ def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     effective_death = state.death_rate * (1.2 - 0.2 * state.health_index)
     state.population = max(1000, int(state.population * (1 + effective_birth - effective_death)))
 
-    # --- Random Events ---
-    _process_events(state)
-
     # --- Emergent Metrics ---
     _update_emergent(state, action)
 
@@ -231,58 +211,6 @@ def simulate_step(state: SocietyState, action: Action) -> SocietyState:
     state.turn += 1
 
     return state
-
-
-# ---------------------------------------------------------------------------
-# Event Processing
-# ---------------------------------------------------------------------------
-
-def _process_events(state: SocietyState) -> None:
-    """Roll for new events and apply ongoing event effects."""
-    # Check for new events
-    for event_name, event_data in EVENTS.items():
-        if event_name in state.active_events:
-            continue  # already active
-        if random.random() < event_data["probability"]:
-            state.active_events.append(event_name)
-            state.event_history.append({
-                "turn": state.turn,
-                "event": event_name,
-                "description": event_data["description"],
-                "remaining": event_data["duration"],
-            })
-
-    # Apply active event effects and decrement durations
-    events_to_remove = []
-    for i, evt in enumerate(state.event_history):
-        if evt.get("remaining", 0) > 0 and evt["event"] in state.active_events:
-            effects = EVENTS.get(evt["event"], {}).get("effects", {})
-            for attr, delta in effects.items():
-                if hasattr(state, attr):
-                    current = getattr(state, attr)
-                    if isinstance(current, float):
-                        setattr(state, attr, current + delta * 0.3)  # scaled per-turn
-                elif attr in ("food_reserves", "energy_reserves", "medical_supplies", "infrastructure"):
-                    current = getattr(state, attr, 0.5)
-                    setattr(state, attr, _clamp(current + delta * 0.3))
-
-            evt["remaining"] -= 1
-            if evt["remaining"] <= 0:
-                events_to_remove.append(evt["event"])
-
-    for event_name in events_to_remove:
-        if event_name in state.active_events:
-            state.active_events.remove(event_name)
-
-    # Clamp key values after events
-    state.health_index = _clamp(state.health_index, 0.05, 1.0)
-    state.employment_rate = _clamp(state.employment_rate, 0.3, 0.99)
-    state.crime_rate = _clamp(state.crime_rate, 0.01, 0.6)
-    state.public_satisfaction = _clamp(state.public_satisfaction, 0.0, 1.0)
-    state.food_reserves = _clamp(state.food_reserves)
-    state.energy_reserves = _clamp(state.energy_reserves)
-    state.medical_supplies = _clamp(state.medical_supplies)
-    state.infrastructure = _clamp(state.infrastructure)
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +222,6 @@ def _update_emergent(state: SocietyState, action: Action) -> None:
     em = state.emergent
 
     # Wealth inequality (Gini proxy)
-    # Higher tax reduces inequality; tech subsidies increase it
     tax_equalizer = -0.02 * action.tax_rate
     tech_inequality = 0.01 if action.subsidy_policy == SubsidyPolicy.TECHNOLOGY else 0.0
     unemployment_inequality = 0.05 * (1 - state.employment_rate)

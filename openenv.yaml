@@ -1,21 +1,110 @@
 spec_version: 1
 name: civicai-society-simulator
 version: "1.0.0"
-description: "Multi-agent society decision-making environment for training AI to manage societal decisions under uncertainty"
+description: >
+  CivicAI is a production-grade multi-agent society simulation environment.
+  AI agents govern a population of 10 million people by setting tax rates, allocating
+  healthcare/education/police budgets, and responding to real-world-anchored economic
+  events. The environment integrates World Bank macroeconomic data to ground state
+  transitions in reality. Trained agents must master long-horizon multi-objective
+  optimization across economy, public health, social cohesion, and fiscal sustainability.
+
 type: simulation
 runtime: docker
 app: server/app.py
 port: 7860
-action: civicai.models.Action
+
+# API contract
+endpoints:
+  reset: POST /reset
+  step:  POST /step
+  state: GET  /state
+  tasks: GET  /tasks
+  health: GET /health
+  metrics: GET /metrics
+
+# Observation and Action schemas (Pydantic models)
 observation: civicai.models.Observation
-tasks:
-  - stabilize_economy
-  - manage_pandemic
-  - control_crisis
+action: civicai.models.Action
 reward_range: [0.0, 1.0]
+
+# Episode definition
+max_episode_steps: 50
+step_unit: "quarter (3 months)"
+
+# Tasks
+tasks:
+  - id: stabilize_economy
+    name: "🟢 Economic Stability"
+    difficulty: easy
+    description: >
+      A mild recession is underway. Inflation is running at 7% and employment has dipped
+      to 82%. The agent must restore fiscal stability: bring inflation below 6% and
+      employment above 85% within 50 quarters.
+    success_criteria:
+      inflation_below: 0.06
+      employment_above: 0.85
+    max_steps: 50
+
+  - id: manage_pandemic
+    name: "🟡 Pandemic Management"
+    difficulty: medium
+    description: >
+      A pandemic is spreading with a 20% infection rate. The agent must balance lockdowns
+      (which suppress infection but crush GDP) with economic recovery. Success requires
+      reducing infection below 10%, maintaining health index above 60%, and keeping GDP
+      above $300B.
+    success_criteria:
+      infection_below: 0.10
+      health_index_above: 0.60
+      gdp_above: 300.0
+    max_steps: 50
+
+  - id: control_crisis
+    name: "🔴 Social Stability Crisis"
+    difficulty: hard
+    description: >
+      Society is in full turmoil: unemployment at 32%, crime at 25%, public satisfaction
+      at 30%, and wealth inequality at 0.55 (Gini). The agent must simultaneously address
+      all dimensions or face cascading collapse. One wrong policy can trigger protest → unrest
+      → GDP collapse. Genuinely challenges frontier models.
+    success_criteria:
+      public_satisfaction_above: 0.50
+      crime_rate_below: 0.12
+      employment_above: 0.80
+    max_steps: 50
+
+# Reward rubrics (OpenEnv grader format)
+reward_rubrics:
+  economic:
+    weight: 0.25
+    description: "Economic health: penalizes hyperinflation even when GDP/employment look good."
+  health:
+    weight: 0.25
+    description: "Public health capacity vs active infection burden."
+  social:
+    weight: 0.20
+    description: "Public satisfaction adjusted for structural wealth inequality."
+  sustainability:
+    weight: 0.15
+    description: "Fiscal balance and resource conservation; penalizes borrowing from the future."
+  crime:
+    weight: 0.15
+    description: "Internal security — crime rate normalized with 2.5x sensitivity."
+
+# Metadata
 tags:
   - openenv
   - multi-agent
   - society-simulation
   - resource-management
   - reinforcement-learning
+  - real-world-data
+  - long-horizon
+  - multi-objective
+
+authors:
+  - name: CivicAI Team
+    github: mahammadaftab
+
+hf_space: mahammadaftab/AI_Society_Simulator
